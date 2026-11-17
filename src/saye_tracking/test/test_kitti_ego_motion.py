@@ -10,7 +10,7 @@ import os
 import tempfile
 
 from saye_tracking.kitti_ego_motion import (
-    ler_pose_oxts, ponto_camera_para_mundo, pose_para_enu)
+    ler_pose_oxts, ponto_camera_para_mundo, pose_para_enu, transformar_pontos_para_mundo)
 
 
 def _linha_oxts(lat=0.0, lon=0.0, alt=0.0, roll=0.0, pitch=0.0, yaw=0.0):
@@ -91,3 +91,22 @@ def test_ponto_camera_para_mundo_pessoa_parada_no_frame_camera_segue_o_ego():
     assert deslocamentos_x == [1.0, 1.0]
     ys = [p[1] for p in pontos_mundo]
     assert ys == [0.0, 0.0, 0.0]
+
+
+def test_transformar_pontos_para_mundo_aplica_pose_por_frame():
+    pontos_por_frame = {0: [(7, 0.0, 2.0)], 1: [(7, 0.0, 2.0)]}  # mesmo ponto na camera
+    poses_enu = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0)]  # ego andou 1m em x entre os 2 frames
+
+    transformado = transformar_pontos_para_mundo(pontos_por_frame, poses_enu)
+
+    assert transformado[0] == [(7, 2.0, 0.0)]
+    assert transformado[1] == [(7, 3.0, 0.0)]  # segue o ego, como esperado
+
+
+def test_transformar_pontos_para_mundo_ignora_frame_sem_pose():
+    pontos_por_frame = {0: [(1, 0.0, 1.0)], 5: [(1, 0.0, 1.0)]}
+    poses_enu = [(0.0, 0.0, 0.0)]  # so tem pose do frame 0
+
+    transformado = transformar_pontos_para_mundo(pontos_por_frame, poses_enu)
+
+    assert list(transformado.keys()) == [0]

@@ -80,3 +80,21 @@ def ponto_camera_para_mundo(x_cam, z_cam, pose_ego):
     dx = cos_yaw * z_cam - sin_yaw * x_cam
     dy = sin_yaw * z_cam + cos_yaw * x_cam
     return x_ego + dx, y_ego + dy
+
+
+def transformar_pontos_para_mundo(pontos_por_frame, poses_enu):
+    """
+    Aplica `ponto_camera_para_mundo` a um dict {frame: [(id, x, z), ...]}.
+
+    `poses_enu` e a lista inteira da sequencia (indice = numero do frame,
+    ver `pose_para_enu`) - frames fora do alcance de `poses_enu` sao
+    ignorados (sem pose de ego pra compensar).
+    """
+    resultado = {}
+    for frame, pontos in pontos_por_frame.items():
+        if frame >= len(poses_enu):
+            continue
+        pose_ego = poses_enu[frame]
+        resultado[frame] = [
+            (id_, *ponto_camera_para_mundo(x, z, pose_ego)) for id_, x, z in pontos]
+    return resultado

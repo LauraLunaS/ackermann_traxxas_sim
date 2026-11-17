@@ -1013,9 +1013,56 @@ compensacao (0.2-0.72 m/s) fica proximo da velocidade de um pedestre
 LENTO ou parado por um instante (bem abaixo da mediana real de ~1.4-1.5
 m/s medida na 0017) - ou seja, essa aproximacao serve pra medir pedestre
 andando normalmente, mas vai confundir pedestre quase-parado com ruido
-de compensacao se o carro estiver andando. Fica registrado antes de
-alimentar pedestres de verdade por esses trechos (proximo passo, nao
-iniciado).
+de compensacao se o carro estiver andando.
+
+### Iteracao 3 do ciclo - pedestres de verdade com o carro andando
+
+Primeira medicao alimentando pedestres reais (nao mais carros) pelos
+trechos de carro ANDANDO, usando a compensacao de ego-motion validada
+acima. `transformar_pontos_para_mundo` (novo em `kitti_ego_motion.py`)
+aplica `ponto_camera_para_mundo` a cada frame de um dict de pontos,
+usando a pose do ego daquele frame - tanto as deteccoes sinteticas
+(`gerar_deteccoes_e_motivos`) quanto a verdade completa passam por ela,
+pra ficarem no mesmo referencial mundo que o `Rastreador3D` espera.
+Sequencia nova (**0013**, fresca - nao usada em nenhuma calibracao
+anterior): 340 frames, ego a 5.63 m/s em media, 9 buracos por oclusao +
+29 por FOV.
+
+**Resultado:**
+
+| perfil | MOTA | IDF1 | switches | FP | misses | motp (m²) |
+|---|---|---|---|---|---|---|
+| padrao do simulador | 0.846 | 0.851 | 5 | 0 | 138 | 0.0067 |
+| `tracker_kitti_parado` (iteracao 2) | **0.901** | **0.924** | 5 | 0 | **87** | 0.0075 |
+
+MOTA/IDF1/misses melhoram igual as sequencias de carro parado (mesmo
+ganho do gate + confirmacao) - mas **switches fica em 5 nos dois
+perfis**, não zera como no carro parado. Puxando os eventos de SWITCH
+direto do `motmetrics` (mesmo metodo das iteracoes anteriores) pra
+diagnosticar antes de ajustar qualquer parametro, apareceram **2
+mecanismos diferentes, não 1**:
+
+1. **3 dos 5 switches (frames 253-255, ids 46/47):** os dois pedestres
+   reais estavam a **~0.5-0.6m um do outro** no mundo (confirmado pela
+   posicao compensada) - a MESMA limitacao ja documentada no simulador
+   (item 4.8: gente a menos de ~0.5m um do outro e indistinguivel pra um
+   rastreador motion-only sem ReID). Nao e bug nem efeito da compensacao
+   de ego-motion - e o limite ja conhecido, agora confirmado em gente de
+   verdade andando lado a lado.
+2. **2 dos 5 switches (frames 19 e 22, id 4):** aqui o pedestre estava
+   **isolado** (>20m do pedestre mais proximo) - não e confusao entre 2
+   pessoas. A causa e a propria compensacao: a posicao dele no mundo
+   salta ~0.56-0.68m EM 1 SO FRAME (~5.6-6.8 m/s aparente - impossivel
+   pra um pedestre) - exatamente o "ruido da aproximacao" ja avisado
+   acima, grande o bastante pra parecer um movimento real pro
+   rastreador e disparar troca de id.
+
+**Decisao:** o mecanismo 1 nao e corrigivel por parametro (limite ja
+aceito); o mecanismo 2 e um lead novo e especifico - precisaria suavizar
+a pose do ego (`oxts`) antes de compensar, ou algum ajuste no filtro de
+Kalman pra tolerar um salto isolado como ruido em vez de movimento real.
+Nenhum dos dois foi implementado ainda - fica registrado como proximo
+passo em aberto, pra decidir com o usuario antes de investir no fix.
 
 **Regressao da bancada do simulador (confirma que o perfil do KITTI nao
 afeta o padrao):** rodada a bancada completa (6 combinacoes, 1 execucao
