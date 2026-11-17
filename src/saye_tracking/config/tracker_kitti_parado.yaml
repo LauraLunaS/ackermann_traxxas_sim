@@ -16,10 +16,22 @@
 # proposito - o deslocamento real por frame (~0.14-0.15m a 10Hz) ja cabe
 # no gate_distancia padrao (0.4m), e a tolerancia de perda nao foi testada
 # separadamente nesta rodada (ver README).
+#
+# min_hits_confirmar (3 -> 2, 2a iteracao do ciclo validar/avaliar/
+# ajustar): diagnostico dos MISSES (ver README) mostrou que, fora os
+# buracos reais de oclusao/FOV, 100% do resto era atraso de confirmacao -
+# ou no nascimento de uma pessoa nova, ou nos poucos frames apos recuperar
+# de um buraco. Reduzir pra 2 corta esse atraso sem custo (switches e FP
+# continuam 0 nas sequencias de medicao) - calibrado SO na 0017, validado
+# nas sequencias de medicao. min_hits_confirmar=1 deu o MESMO resultado
+# que 2 na 0017 (deteccao sintetica, sem ruido de detector) - 2 foi
+# escolhido por manter uma confirmacao minima por seguranca, nao porque
+# 1 tenha se mostrado pior.
 tracker_node:
   ros__parameters:
     velocidade_maxima_esperada: 2.0   # cobre o p90 real (1.85 m/s) com margem
     margem_gate_recuperacao: 0.3
+    min_hits_confirmar: 2
     # gate_maximo_recuperacao resultante (formula de rastreador.py, com
     # tolerancia_perdido_segundos padrao 1.5s):
     #   2.0 * 1.5 + 0.3 = 3.3 m

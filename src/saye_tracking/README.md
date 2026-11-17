@@ -926,9 +926,59 @@ resolve de forma limpa, sem trocar um tipo de erro por outro.
   verdade - este teste avalia so a logica de associacao/recuperacao, nao
   rejeicao de falso positivo de detector.
 
+### Ciclo validar/avaliar/ajustar (pedido explicito do usuario)
+
+A partir daqui, a validacao com o KITTI passa a seguir um ciclo continuo:
+medir -> diagnosticar a causa dos erros que sobram -> ajustar o parametro
+que ataca essa causa (calibrado SO na sequencia de ajuste, 0017) -> medir
+de novo nas sequencias de medicao (0016/0019) -> repetir, até os erros
+que sobrarem serem estruturais (sem informacao disponivel pro rastreador
+corrigir, nao questao de parametro).
+
+**Iteracao 2 - diagnostico dos misses:** com o perfil da iteracao 1 (gate
+de recuperacao ajustado), ainda sobravam 250/264 misses. Em vez de
+assumir que e so oclusao, os eventos de MISS foram puxados direto do
+`motmetrics` (`acumulador.events`, mesmo metodo do item 5) e cruzados com
+o motivo de ausencia de cada buraco (`motivo_ausencia` do
+`gerar_deteccoes_e_motivos`) e com o frame de nascimento de cada
+pedestre. Resultado: **85-89% dos misses ja eram buraco real de deteccao
+(oclusao/FOV)** - nada a fazer por parametro. Dos restantes (37/30),
+nenhum era falha de associacao sem explicacao - **100%** caiam logo apos
+um buraco (recuperacao) ou nos primeiros frames de vida de uma pessoa
+nova: atraso de confirmacao (`min_hits_confirmar`, 3 hits = ~0.3s a
+10Hz antes do track ser reportado).
+
+**Ajuste:** `min_hits_confirmar` 3 -> 2 (calibrado na 0017: deu o MESMO
+resultado que reduzir pra 1, testado e descartado como opcao mais
+agressiva sem necessidade - 2 ja captura o ganho todo nesta deteccao sem
+ruido). Adicionado ao mesmo perfil `tracker_kitti_parado.yaml`.
+
+**Resultado medido (iteracao 2, sequencias 0016/0019):**
+
+| sequencia | perfil | MOTA | IDF1 | switches | FP | misses |
+|---|---|---|---|---|---|---|
+| 0016 | iteracao 1 (gate ajustado) | 0.877 | 0.934 | 0 | 0 | 250 |
+| 0016 | iteracao 2 (+ min_hits=2) | **0.886** | **0.939** | 0 | 0 | **232** |
+| 0019 | iteracao 1 (gate ajustado) | 0.688 | 0.815 | 0 | 0 | 264 |
+| 0019 | iteracao 2 (+ min_hits=2) | **0.703** | **0.826** | 0 | 0 | **251** |
+
+Rediagnosticado apos o ajuste: dos misses que sobraram, **0% ficaram sem
+explicacao** - 213/234 (~92%) continuam sendo buraco real de deteccao, e
+os poucos restantes (19/17) sao o piso minimo de atraso de confirmacao
+(1-3 frames), nao mais 37/30. Switches e FP continuam 0.
+
+**Decisao: ciclo pausado aqui pra este cenario (carro parado).** Com
+switches=0, FP=0 (por construcao) e ~92% dos misses explicados por falta
+real de informacao (nao por parametro), mais uma volta do ciclo neste
+mesmo cenario teria retorno decrescente - o proximo ganho real precisa
+vir de outro eixo (ex.: alimentar pedestres de verdade pelos trechos de
+carro andando, ja com a conversao de ego-motion validada - ver "Passo 5"
+abaixo -, que e um cenario estruturalmente diferente, nao mais uma volta
+do mesmo ajuste).
+
 **Em aberto:**
 - `gate_distancia` e `tolerancia_perdido_segundos` nao foram re-testados
-  nesta rodada (so os 2 parametros do gate de recuperacao).
+  nesta rodada (so os 2 parametros do gate de recuperacao + confirmacao).
 
 ### Passo 5 - trechos com o carro andando (compensacao de ego-motion)
 

@@ -84,12 +84,9 @@ def _verdade_csv(pedestres, inicio, fim):
 
 
 def _carregar_perfil_kitti(caminho_yaml):
+    """Le todos os parametros do perfil - qualquer chave nova no yaml e repassada direto."""
     with open(caminho_yaml) as arquivo:
-        params = yaml.safe_load(arquivo)['tracker_node']['ros__parameters']
-    return {
-        'velocidade_maxima_esperada': params['velocidade_maxima_esperada'],
-        'margem_gate_recuperacao': params['margem_gate_recuperacao'],
-    }
+        return yaml.safe_load(arquivo)['tracker_node']['ros__parameters']
 
 
 def main():
