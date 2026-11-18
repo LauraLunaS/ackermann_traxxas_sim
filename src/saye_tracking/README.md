@@ -1180,6 +1180,54 @@ Scripts: `scripts/avaliar_kitti_parado.py` (ja existia) e
 `scripts/avaliar_kitti_andando.py` (novo - roda as 3 sequencias de
 carro andando usadas aqui, reproduz a tabela acima).
 
+### Iteracao 6 - 2a tentativa pro mecanismo 2, tambem rejeitada
+
+Pedido do usuario: continuar tentando os outros 2 mecanismos (pares
+proximos e recuperacao apos oclusao real). Mecanismo 1 nao tem o que
+tentar (limite aceito, sem ReID nao ha como diferenciar). Pro mecanismo
+2, tentada uma ideia mais seletiva que a da iteracao 4 (rejeitada):
+alargar o gate de recuperacao SO quando a deteccao candidata e a UNICA
+por perto do track perdido (sem nenhuma outra deteccao competindo) -
+`gate_max_distancia_sem_ambiguidade`, implementado em `recuperacao.py`/
+`rastreador.py`/`tracker_node.py`, com testes unitarios cobrindo os 3
+casos (desligado = igual a antes; candidato unico = recupera; 2
+candidatos = nao se aplica).
+
+Calibrado na 0017 (sem custo, 0.6 a 2.0m), mas medido nas sequencias de
+medicao **regrediu de novo**, desta vez ate nas sequencias de carro
+PARADO que antes nunca tinham sido afetadas por nenhuma tentativa:
+
+| sequencia | switches (sem o fix -> com o fix) |
+|---|---|
+| 0016 (parado) | 0 -> **1** |
+| 0019 (parado) | 0 -> **3** |
+| 0013 (andando) | 5 -> 3 (melhorou) |
+| 0015 (andando) | 0 -> **1** |
+| 0019 (andando) | 7 -> 7 (sem efeito no alvo original) |
+
+**Por que a ideia falhou:** "ser o unico candidato por perto do track
+perdido" NAO garante que esse candidato seja a pessoa certa - garante so
+que mais NENHUM outro candidato esta competindo pelo MESMO track, na
+visao local desse track. Mas nada impede que esse "unico candidato" seja
+a deteccao de uma pessoa DIFERENTE, que por acaso esta sozinha perto de
+onde o track se perdeu, sem ter nenhuma relacao com ele. A checagem de
+ambiguidade e local (por track), nao global (nao sabe se aquela
+deteccao "pertence" a outro track tambem rastreado) - e foi exatamente
+isso que regrediu os casos de carro parado, que nunca tinham esse
+problema antes.
+
+**Decisao: 2a tentativa tambem rejeitada - codigo revertido (nao ficou
+nenhum parametro novo no repositorio).** Duas tentativas genuinas de
+atacar o mecanismo 2 (alargar geral, alargar so quando "sem ambiguidade"
+local) falharam por motivos relacionados mas diferentes - a conclusao
+que fica, depois de 2 tentativas, e que corrigir isso de verdade
+precisaria de uma nocao global de "a quem essa deteccao pode pertencer"
+(todas as pessoas rastreadas, nao so o track perdido em questao), nao so
+de um gate de distancia mais inteligente - fora do escopo de um ajuste
+de parametro. Ciclo pausado neste eixo; mecanismos 1 e 2 ficam como
+limitacao estrutural conhecida e documentada, nao mais investigada por
+ora.
+
 **Regressao da bancada do simulador (confirma que o perfil do KITTI nao
 afeta o padrao):** rodada a bancada completa (6 combinacoes, 1 execucao
 cada - checagem de regressao, nao substitui o baseline oficial de 3
