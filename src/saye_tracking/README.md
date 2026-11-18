@@ -1057,12 +1057,49 @@ mecanismos diferentes, não 1**:
    acima, grande o bastante pra parecer um movimento real pro
    rastreador e disparar troca de id.
 
-**Decisao:** o mecanismo 1 nao e corrigivel por parametro (limite ja
-aceito); o mecanismo 2 e um lead novo e especifico - precisaria suavizar
-a pose do ego (`oxts`) antes de compensar, ou algum ajuste no filtro de
-Kalman pra tolerar um salto isolado como ruido em vez de movimento real.
-Nenhum dos dois foi implementado ainda - fica registrado como proximo
-passo em aberto, pra decidir com o usuario antes de investir no fix.
+**Correcao do diagnostico do mecanismo 2 (antes de implementar qualquer
+coisa):** a hipotese inicial era ruido na compensacao de ego-motion -
+errada. Conferido direto: a pose do ego (x, y, yaw) nesses frames esta
+**perfeitamente suave** (ver `pose_para_enu`, sem nenhum salto). O salto
+esta no **proprio rotulo do KITTI** - o `x_cam`/`z_cam` do gabarito pra
+o id 4 pula ~0.38m de um frame pro outro (frame 17->18), antes de
+qualquer compensacao. E ruido/jitter na propria estimativa de posicao 3D
+do benchmark pra aquele pedestre especifico, nao algo introduzido pela
+nossa conversao - suavizar o `oxts` nao atacaria a causa certa (a pose
+do carro ja esta limpa).
+
+**Tentativa de correcao - alargar o gate de recuperacao
+(`margem_gate_recuperacao` 0.3 -> 0.4/0.5), testada e DESCARTADA:**
+calibrado so na sequencia 0017 (onde nao piorou nada, inclusive em 0.5),
+mas medido nas sequencias de medicao deu resultado misto:
+
+| sequencia | margem | switches |
+|---|---|---|
+| 0016 (parado) | 0.3 (atual) | 0 |
+| 0016 (parado) | 0.4 / 0.5 | 0 |
+| 0019 (parado) | 0.3 (atual) | 0 |
+| 0019 (parado) | 0.4 / 0.5 | **2 (regrediu)** |
+| 0013 (andando) | 0.3 (atual) | 5 |
+| 0013 (andando) | 0.4 / 0.5 | 3 (melhorou, mas nao zerou) |
+
+Investigado o porque da regressao em 0019: os 2 switches novos sao
+**outro par de pedestres reais a ~0.7-0.9m um do outro** (ids 47/48) -
+exatamente o mecanismo 1. Alargar o gate pra "perdoar" o salto isolado
+do mecanismo 2 tambem facilita o gate roubar erroneamente a deteccao de
+um VIZINHO real quando 2 pessoas estao perto - os dois mecanismos
+competem pelo MESMO parametro, em direcoes opostas. 0017 (a sequencia de
+ajuste) por acaso nao tem nenhum par tao proximo quanto 0019, entao a
+regressao so apareceu ao medir - exatamente por isso a separacao
+ajuste/medicao existe.
+
+**Decisao: fix rejeitado, perfil `tracker_kitti_parado.yaml` mantido em
+`margem_gate_recuperacao=0.3`.** Um gate de distancia GLOBAL nao
+consegue, ao mesmo tempo, perdoar ruido de medicao isolado E continuar
+desconfiando de um vizinho real proximo - precisaria de um mecanismo que
+diferencie os dois casos (ex.: pesar mais a consistencia de direcao do
+OCM especificamente pra recuperacoes com `tempo_perdido` quase zero, nao
+testado ainda). Registrado como limitacao estrutural do mecanismo de
+recuperacao atual, nao fechado - ciclo pausado neste eixo por ora.
 
 **Regressao da bancada do simulador (confirma que o perfil do KITTI nao
 afeta o padrao):** rodada a bancada completa (6 combinacoes, 1 execucao
