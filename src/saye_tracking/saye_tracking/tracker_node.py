@@ -72,6 +72,10 @@ class TrackerNode(Node):
         # ROS nao tem um jeito limpo de declarar parametro float opcional
         # (None), daí o sentinela negativo (distancia nunca e negativa).
         self.declare_parameter('gate_maximo_recuperacao', -1.0)
+        # gate do turno 1 especifico pra track TENTATIVO (so 1a observacao) -
+        # ver achado em `rastreador.py`. Mesmo sentinela negativo = usa
+        # `gate_distancia` (sem mudanca de comportamento por padrao).
+        self.declare_parameter('gate_distancia_tentativo', -1.0)
         self.declare_parameter('min_hits_confirmar', 3)
         self.declare_parameter('tolerancia_tentativo_segundos', 0.4)
         self.declare_parameter('tolerancia_perdido_segundos', 1.5)
@@ -90,6 +94,9 @@ class TrackerNode(Node):
             gate_maximo_recuperacao=(
                 None if self.get_parameter('gate_maximo_recuperacao').value < 0
                 else self.get_parameter('gate_maximo_recuperacao').value),
+            gate_distancia_tentativo=(
+                None if self.get_parameter('gate_distancia_tentativo').value < 0
+                else self.get_parameter('gate_distancia_tentativo').value),
             min_hits_confirmar=int(self.get_parameter('min_hits_confirmar').value),
             tolerancia_tentativo_segundos=self.get_parameter(
                 'tolerancia_tentativo_segundos').value,

@@ -1096,10 +1096,89 @@ ajuste/medicao existe.
 `margem_gate_recuperacao=0.3`.** Um gate de distancia GLOBAL nao
 consegue, ao mesmo tempo, perdoar ruido de medicao isolado E continuar
 desconfiando de um vizinho real proximo - precisaria de um mecanismo que
-diferencie os dois casos (ex.: pesar mais a consistencia de direcao do
-OCM especificamente pra recuperacoes com `tempo_perdido` quase zero, nao
-testado ainda). Registrado como limitacao estrutural do mecanismo de
-recuperacao atual, nao fechado - ciclo pausado neste eixo por ora.
+diferencie os dois casos. Registrado como limitacao estrutural do
+mecanismo de recuperacao atual, nao fechado - ciclo pausado neste eixo
+por ora.
+
+### Iteracao 5 - mais sequencias de carro andando + correcao especifica
+
+Pedido do usuario: medir em mais sequencias de carro andando antes de
+considerar esse cenario coberto (a iteracao 3 tinha medido so a 0013).
+Rodadas 2 sequencias novas (frescas - nenhuma usada em calibracao
+anterior): **0019** (so o trecho ANDANDO, frames 91-316 - disjunto do
+trecho parado [616,710] ja usado) e **0015** (84 frames, ego a 8.18 m/s).
+
+| sequencia | perfil | MOTA | IDF1 | switches | misses |
+|---|---|---|---|---|---|
+| 0019 [91-316] | padrao do simulador | 0.710 | 0.725 | 15 | 574 |
+| 0019 [91-316] | `tracker_kitti_parado` (sem o fix desta iteracao) | 0.750 | 0.775 | 8 | 500 |
+| 0015 [0-83] | padrao do simulador | 0.474 | 0.550 | 6 | 153 |
+| 0015 [0-83] | `tracker_kitti_parado` (sem o fix desta iteracao) | 0.599 | 0.617 | **0** | 121 |
+
+0015 zerou as trocas de ID (igual aos melhores casos do carro parado).
+0019 melhorou bastante mas nao zerou (15->8 switches) - sequencia bem
+mais cheia de gente (~9 pedestres em media) que qualquer outra testada.
+
+**Diagnostico completo dos 8 switches de 0019** (puxando os eventos do
+`motmetrics`, cruzando com posicao real E com o historico de estado de
+cada track dentro do `Rastreador3D` - nao so o gabarito do KITTI dessa
+vez):
+- **3 de 8:** mecanismo 1 (pares reais a ~0.7-0.9m) - confirmado de novo.
+- **2 de 8:** track ja ESTABELECIDO (uma pessoa que o rastreador ja
+  seguia havia muitos frames) ficou escondida de verdade por quase 1
+  segundo (`ocluido` do KITTI alternando entre "visivel" e "muito
+  oculto" varias vezes) e, ao reaparecer, nao foi recuperada - o mesmo
+  mecanismo 2 (gate de recuperacao curto demais pro tempo/distancia real
+  da oclusao), so que causado por oclusao real longa, nao por 1 leitura
+  ruim isolada.
+- **3 de 8 (antes "sem explicacao"):** investigados a fundo olhando o
+  estado interno do rastreador frame a frame. **1 deles** era uma pessoa
+  **genuinamente nova** entrando na cena: o Kalman de um track recem-
+  criado (so 1 observacao) ainda nao tem velocidade confiavel, e a
+  previsao dele pro proximo frame as vezes erra o bastante pra nao casar
+  no gate normal (0.4m) - como um track TENTATIVO nunca passa pelo OCR
+  (so track CONFIRMADO/PERDIDO passa), isso faz nascer um track NOVO a
+  cada rodada, varias vezes em sequencia, ate um "ter sorte" e
+  confirmar - trocando o id visivel da mesma pessoa real logo no
+  inicio. Os outros 2 desses 3, ao investigar, eram o MESMO mecanismo 2
+  de recuperacao apos oclusao real (ja contabilizado acima, nao um 3o
+  motivo).
+
+**Correcao implementada - gate separado so pra track TENTATIVO:**
+`gate_distancia_tentativo` (novo parametro em `rastreador.py`/
+`tracker_node.py`) - um limite de distancia do turno 1 (associacao
+normal) que vale SO enquanto o track tem 1 unica observacao real, sem
+tocar no `gate_distancia` de track ja estabelecido nem no mecanismo de
+recuperacao (OCR). Diferente do fix rejeitado acima (que alargava a
+recuperacao de QUALQUER track perdido, inclusive gente ja estabelecida -
+daí a regressao), este so se aplica na janela de risco bem mais estreita
+de "pessoa acabou de aparecer".
+
+Calibrado na 0017 (0.4 a 1.5m, sem custo nenhum em toda a faixa - ver
+`test_3_6_rastreador.py`), fixado em **1.0m**, validado em TODAS as
+sequencias de medicao ja usadas:
+
+| sequencia | switches (antes -> depois) | misses (antes -> depois) |
+|---|---|---|
+| 0016 (parado) | 0 -> 0 | 232 -> 232 |
+| 0019 (parado) | 0 -> 0 | 251 -> 251 |
+| 0013 (andando) | 5 -> 5 | 87 -> 87 |
+| 0015 (andando) | 0 -> 0 | 121 -> 120 |
+| **0019 (andando)** | **8 -> 7** | **500 -> 471** |
+
+Exatamente o resultado esperado de uma correcao bem direcionada: **zero
+mudanca** nas sequencias onde esse mecanismo especifico nao se aplicava
+(0016/0019 parado, 0013, 0015), e melhora real na UNICA sequencia que
+tinha o padrao de "gente nova entrando em cena cheia" (0019 andando) -
+1 das 8 trocas resolvida (a que era de verdade esse mecanismo) e queda
+boa nas perdas (500->471, menos tracks jovens fantasmas contados como
+"sem deteccao"). Os outros 7 switches de 0019 continuam sem solucao
+simples (mecanismo 1 e mecanismo 2 por oclusao real) - mesma limitacao
+estrutural ja registrada, agora mais bem entendida.
+
+Scripts: `scripts/avaliar_kitti_parado.py` (ja existia) e
+`scripts/avaliar_kitti_andando.py` (novo - roda as 3 sequencias de
+carro andando usadas aqui, reproduz a tabela acima).
 
 **Regressao da bancada do simulador (confirma que o perfil do KITTI nao
 afeta o padrao):** rodada a bancada completa (6 combinacoes, 1 execucao

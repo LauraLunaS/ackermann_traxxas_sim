@@ -138,3 +138,54 @@ def test_deteccao_sem_par_cria_track_novo():
 
     assert confirmados == []  # ainda tentativo, so 1 hit
     assert len(r.tracks) == 1
+
+
+def test_gate_distancia_tentativo_padrao_e_igual_ao_gate_distancia():
+    # sem passar gate_distancia_tentativo, comportamento tem que ficar
+    # IGUAL ao de antes (so gate_distancia) - achado do KITTI, item 3
+    r = _rastreador(gate_distancia=0.4)
+    r.processar([(0.0, 0.0)], tempo_atual=0.0)
+    id_original = r.tracks[0].id
+
+    r.processar([(0.7, 0.0)], tempo_atual=0.1)  # fora do gate (0.4)
+
+    # o track original fica orfao (sem casar) e um NOVO nasce pra deteccao -
+    # exatamente a cascata de tracks jovens achada no KITTI (ver README)
+    assert len(r.tracks) == 2
+    track_original = next(t for t in r.tracks if t.id == id_original)
+    assert track_original.posicao[0] == 0.0  # nunca foi atualizado
+
+
+def test_gate_distancia_tentativo_maior_recupera_track_novo_com_salto_grande():
+    r = _rastreador(gate_distancia=0.4, gate_distancia_tentativo=1.0)
+    r.processar([(0.0, 0.0)], tempo_atual=0.0)
+    id_original = r.tracks[0].id
+
+    # salto de 0.7m - fora do gate_distancia normal, mas dentro do
+    # gate_distancia_tentativo (track ainda tem so 1 observacao)
+    confirmados = r.processar([(0.7, 0.0)], tempo_atual=0.1)
+
+    assert len(r.tracks) == 1
+    assert r.tracks[0].id == id_original  # mesmo id, nao nasceu um track novo
+    assert confirmados and confirmados[0].id == id_original
+
+
+def test_gate_distancia_tentativo_nao_afeta_track_ja_confirmado():
+    # o gate maior so vale enquanto o track esta TENTATIVO - uma vez
+    # CONFIRMADO, o mesmo salto grande nao pode ser "perdoado" por ele
+    # (isso recriaria o problema que o margem_gate_recuperacao mais largo
+    # causou - roubar a deteccao de um vizinho real, ver README)
+    r = _rastreador(
+        gate_distancia=0.4, gate_distancia_tentativo=1.0,
+        velocidade_maxima_esperada=0.3, margem_gate_recuperacao=0.1)
+    r.processar([(0.0, 0.0)], tempo_atual=0.0)
+    r.processar([(0.0, 0.0)], tempo_atual=0.1)  # 2o hit -> confirmado
+    id_confirmado = r.tracks[0].id
+    assert r.tracks[0].estado.value == 'confirmado'
+
+    # salto de 0.7m: fora do gate_distancia (0.4) E fora do gate de
+    # recuperacao resultante (0.3*1.0+0.1=0.4) - so o gate_distancia_
+    # tentativo (1.0) cobriria, e esse nao vale mais pro track confirmado
+    confirmados = r.processar([(0.7, 0.0)], tempo_atual=0.2)
+
+    assert id_confirmado not in {t.id for t in confirmados}

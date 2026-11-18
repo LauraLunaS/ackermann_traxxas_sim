@@ -39,6 +39,7 @@ class Rastreador3D:
     def __init__(self, gate_distancia=0.4, peso_ocm=1.0, n_passos_oru=5,
                  raio_supressao_duplicata=0.5, velocidade_maxima_esperada=0.35,
                  margem_gate_recuperacao=0.1, gate_maximo_recuperacao=None,
+                 gate_distancia_tentativo=None,
                  **kwargs_track):
         self.tracks = []
         # 4.8: o `gate_distancia` original (1.5m) era maior que a MENOR
@@ -58,6 +59,26 @@ class Rastreador3D:
         # deteccoes consecutivas (velocidade real <=0.3m/s a ~10-20Hz) +
         # ruido de projecao.
         self.gate_distancia = gate_distancia
+        # gate do turno 1 (associacao normal) especifico pra track TENTATIVO
+        # (so 1 observacao real ainda) - por padrao, IGUAL a gate_distancia
+        # (sem mudanca de comportamento). Motivacao (achado no KITTI, cenas
+        # com carro andando e muita gente entrando no quadro): um track
+        # recem-criado ainda nao tem velocidade estimada confiavel (1 so
+        # observacao), entao a previsao do Kalman pro proximo frame pode
+        # errar mais que o deslocamento real da pessoa - e como TENTATIVO
+        # nunca passa pelo OCR (turno 2, so pra track que ja foi
+        # CONFIRMADO/PERDIDO), um erro de previsao aqui nao tem 2a chance:
+        # o track fica orfao, a deteccao sobra e vira um track NOVO -
+        # varias rodadas disso em sequencia trocam o id visivel da mesma
+        # pessoa varias vezes nos 1os instantes dela em cena. Diferente do
+        # `margem_gate_recuperacao` (testado e descartado pra esse mesmo
+        # tipo de problema): aquele afeta a RECUPERACAO de qualquer track
+        # perdido (incluindo gente ja estabelecida, onde alargar o gate
+        # aumenta o risco de roubar a deteccao de um VIZINHO real proximo -
+        # ver README); este afeta SO o turno 1 e SO track com 1 observacao
+        # so, uma janela de risco bem mais estreita.
+        self.gate_distancia_tentativo = (
+            gate_distancia if gate_distancia_tentativo is None else gate_distancia_tentativo)
         self.peso_ocm = peso_ocm
         self.n_passos_oru = n_passos_oru
         # ver docstring de `recuperacao.recuperar_perdidos` - o gate da
@@ -122,8 +143,12 @@ class Rastreador3D:
             predicoes = np.array([t.posicao for t in elegiveis])
             momentum = [t.direcao_momentum() for t in elegiveis]
             penal = custo_direcao(predicoes, deteccoes_xy, momentum, peso=self.peso_ocm)
+            gates1 = np.array([
+                self.gate_distancia_tentativo if t.estado == EstadoTrack.TENTATIVO
+                else self.gate_distancia
+                for t in elegiveis])
             matches1, sem_track1, sem_det1 = associar(
-                predicoes, deteccoes_xy, self.gate_distancia, custo_extra=penal)
+                predicoes, deteccoes_xy, gates1, custo_extra=penal)
         else:
             matches1, sem_track1, sem_det1 = [], [], list(range(len(deteccoes_xy)))
 

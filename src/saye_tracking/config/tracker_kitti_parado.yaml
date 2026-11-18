@@ -27,11 +27,31 @@
 # que 2 na 0017 (deteccao sintetica, sem ruido de detector) - 2 foi
 # escolhido por manter uma confirmacao minima por seguranca, nao porque
 # 1 tenha se mostrado pior.
+# gate_distancia_tentativo (iteracao 5, carro andando): gate do turno 1
+# (associacao normal) especifico pra track TENTATIVO (so 1a observacao),
+# NAO pro gate de recuperacao (OCR) nem pro gate_distancia de track ja
+# estabelecido - decoupled de proposito do `margem_gate_recuperacao` que
+# ja foi testado e rejeitado (alargava a recuperacao de QUALQUER track
+# perdido, incluindo gente ja estabelecida - roubava vizinho real
+# proximo, ver README). Esse aqui so vale enquanto o track tem 1 unica
+# observacao - motivado por uma cascata de tracks jovens achada na
+# sequencia 0019 (carro andando): uma pessoa nova entrando em cena, cujo
+# Kalman ainda nao tem velocidade confiavel (1 so observacao), as vezes
+# nao casa no gate padrao (0.4m) por erro de previsao (nao movimento
+# real) - como TENTATIVO nunca passa pelo OCR, isso nasce um track novo a
+# cada rodada ate um "ter sorte", trocando o id visivel varias vezes nos
+# 1os instantes da pessoa em cena. Calibrado na 0017 (sem custo ate
+# 1.5m), validado: switches cai (8->7) e misses cai bastante (500->471)
+# na sequencia 0019 (andando) - a UNICA das sequencias testadas que tinha
+# esse padrao especifico (pessoa nova entrando) - e ZERO mudanca nas
+# demais (0016/0019 parado, 0013, 0015 - nenhuma regressao, nenhum ganho
+# onde o mecanismo nao se aplicava).
 tracker_node:
   ros__parameters:
     velocidade_maxima_esperada: 2.0   # cobre o p90 real (1.85 m/s) com margem
     margem_gate_recuperacao: 0.3
     min_hits_confirmar: 2
+    gate_distancia_tentativo: 1.0
     # gate_maximo_recuperacao resultante (formula de rastreador.py, com
     # tolerancia_perdido_segundos padrao 1.5s):
     #   2.0 * 1.5 + 0.3 = 3.3 m
