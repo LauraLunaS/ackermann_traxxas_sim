@@ -20,7 +20,7 @@ adicionada depois como melhoria aditiva se as deteccoes ficarem ruidosas.
 | 3 | `tracker_node` — OC-SORT 3D (KF `[x,y,vx,vy]` em odom) | feito |
 | 4 | Bancada de avaliacao — deteccao real + ground truth + metricas motmetrics + suite de cenarios | feito |
 | 5 | Costmap dinamico - 5.1 experimento isolado (`OccupancyGrid`) | feito |
-| 5 | Costmap dinamico - 5.2 integracao de verdade no Nav2 | a fazer |
+| 5 | Costmap dinamico - 5.2 integracao de verdade no Nav2 | codigo feito, validacao travada em bug separado do Nav2 |
 | 6 | Preditor de trajetoria melhor; associacao 2 estagios ByteTrack | a fazer |
 
 ### Fase 2 — submodulos
@@ -1498,25 +1498,55 @@ previsao, nao-rebaixamento) + `test_5_1_costmap_dinamico_node.py`
 `Detection3DArray` sintetico, confere o `OccupancyGrid` que sai,
 incluindo o calculo de velocidade por diferenca finita entre 2 leituras).
 
-### 5.2 — integracao de verdade no Nav2 (a fazer)
+### 5.2 — integracao de verdade no Nav2 (codigo feito, validacao travada em bug separado)
 
-Ainda nao alimenta a navegacao - o `OccupancyGrid` de 5.1 e so pra
-visualizar. Pra virar obstaculo de verdade pro Nav2, o caminho mais
-pratico (confirmado olhando `nav2_params_fisico_sim.yaml`, que ja usa
-`nav2_costmap_2d::ObstacleLayer` tanto no costmap local quanto no
-global, hoje com 1 so fonte - `scan`, `LaserScan` de `/scan`) e **NAO**
-escrever um plugin `costmap_2d::Layer` em C++ do zero (pacote novo,
-`ament_cmake`, mais pesado) - e sim publicar os tracks como uma 2a
-`observation_source` sintetica (`PointCloud2`, um aneizinho de pontos em
-volta da posicao atual + prevista de cada pessoa) e adicionar essa fonte
-a `observation_sources` do `obstacle_layer`, nos dois costmaps (local e
-global), reaproveitando a infraestrutura que ja existe e ja funciona.
+Caminho escolhido (confirmado lendo o `.hpp` instalado do
+`nav2_costmap_2d::ObservationBuffer` neste ROS2 Jazzy, nao so supondo):
+**NAO** escrever um plugin `costmap_2d::Layer` em C++ do zero (pacote
+novo, `ament_cmake`, mais pesado) - e sim publicar os tracks como uma 2a
+`observation_source` sintetica (`PointCloud2`) e adicionar essa fonte a
+`observation_sources` do `obstacle_layer` que ja existe, nos dois
+costmaps (local e global) de `nav2_params_fisico_sim.yaml`,
+reaproveitando a infraestrutura que ja funciona (so tinha `scan` antes).
 
-**Risco a validar antes de confiar nisso:** o `ObstacleLayer` limpa
-celulas antigas tracando um raio do SENSOR ate cada ponto da leitura
-atual - pra uma fonte sintetica (sem sensor fisico de verdade), isso so
-funciona certo se o `sensor_frame` dessa fonte for a POSICAO DO ROBO
-(pra o raio de limpeza ir do robo ate o ponto, igual uma leitura real) -
-sem isso, marcas antigas de onde a pessoa JA esteve podem nao ser
-apagadas quando ela anda (fantasma que fica "colado" no mapa). Verificar
-isso ao vivo antes de considerar fechado.
+`costmap_dinamico.pontos_de_pessoas` (puro, testado) gera, por pessoa, o
+centro (posicao atual) + um anel de `n_pontos_anel` pontos (raio
+`raio_pessoa`) - e o mesmo em volta da posicao PREVISTA se
+`horizonte_predicao_s > 0`. `costmap_dinamico_node.py` publica isso como
+`PointCloud2` em `~/pessoas_pontos` (via `sensor_msgs_py.point_cloud2.
+create_cloud_xyz32`), so quando o parametro `publicar_nuvem_pessoas`
+esta ligado (desligado por padrao - nao muda o comportamento da 5.1).
+
+**O risco que eu tinha levantado (limpeza de celula antiga) era real, e
+a solucao e o parametro `sensor_frame`:** confirmado no `.hpp` instalado
+(`observation_buffer.hpp`: "`sensor_frame`: the frame of the origin of
+the sensor, **can be left blank to be read from the messages**") - ou
+seja, da pra FORCAR a origem do raio de limpeza a ser a pose do robo
+(`sensor_frame: "traxxas"`), independente do frame em que a nuvem e
+publicada (`odom`, igual aos tracks) - adicionado nos dois costmaps.
+
+**Validado ao vivo (parcialmente):** sim + pipeline completo + 1 pessoa
+andando + Nav2 (`nav_fisico_sim.launch.py`) rodando juntos, publisher
+unico confirmado - o log do Nav2 mostrou `Subscribed to Topics: scan
+pessoas` nos dois costmaps, **sem nenhum erro** de QoS, tipo de
+mensagem ou transform. A fiacao esta correta.
+
+**Achado - bug SEPARADO e PRE-EXISTENTE, nao causado por esta mudanca:**
+tentando confirmar se a marca de uma pessoa realmente se move/limpa no
+costmap de verdade do Nav2 (`/local_costmap/costmap`), descobri que esse
+topico **nunca publica nada**, nem uma vez (`ros2 topic hz`, `echo` e
+uma assinatura Python com o QoS certo - `TRANSIENT_LOCAL`/`RELIABLE` -
+todos ficaram esperando sem receber nada). Isolado pra confirmar que nao
+sou eu: removi a fonte `pessoas` (so `scan`, a config original) e
+reproduzi o MESMO silencio - ou seja, **o costmap do Nav2 nunca
+publicou nesta configuracao, mesmo antes desta mudanca**. `/scan` e a
+transform `odom->traxxas` que o costmap precisa estao funcionando
+(confirmados direto, `ros2 topic hz /scan` e `tf2_echo odom traxxas`) -
+o bug esta em outro lugar (algo na propria inicializacao/ciclo de
+publicacao do `Costmap2DROS` nesta config, nao investigado a fundo -
+fora do escopo desta fase).
+
+**Decisao:** a fiacao da Fase 5.2 esta pronta e carrega sem erro, mas
+**nao foi possivel validar o comportamento de limpeza fim-a-fim** por
+causa desse bug separado - fica registrado como bloqueador pra fechar
+5.2 de verdade, nao como um problema da fonte sintetica em si.

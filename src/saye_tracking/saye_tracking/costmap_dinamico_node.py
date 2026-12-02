@@ -1,12 +1,17 @@
 """
-No do costmap dinamico (Fase 5, experimento isolado - ver README).
+No do costmap dinamico (Fase 5 - ver README).
 
 Assina os tracks confirmados do `tracker_node` (`Detection3DArray`, so
-posicao + id - sem velocidade, ver nota abaixo) e publica um
-`OccupancyGrid` marcando onde cada pessoa esta (e, opcionalmente, onde
-deveria estar daqui a pouco, projetando a velocidade). AINDA NAO
-alimenta o Nav2 de verdade - e so pra visualizar no RViz ao lado do
-costmap real e validar a ideia antes de integrar (2a etapa, ver README).
+posicao + id - sem velocidade, ver nota abaixo) e publica:
+
+  - `~/costmap` (`OccupancyGrid`) - 5.1, experimento isolado: marca onde
+    cada pessoa esta (e, opcionalmente, onde deveria estar daqui a
+    pouco). So pra visualizar no RViz ao lado do costmap real.
+  - `~/pessoas_pontos` (`PointCloud2`, so se `publicar_nuvem_pessoas`
+    estiver ligado) - 5.2, integracao de verdade: os mesmos pontos (ver
+    `costmap_dinamico.pontos_de_pessoas`), pra alimentar o
+    `nav2_costmap_2d::ObstacleLayer` como uma 2a `observation_source`
+    sintetica (config em `nav2_params_fisico_sim.yaml`, fonte `pessoas`).
 
 Velocidade sem mensagem customizada: o `tracker_node` so publica
 posicao (decisao "Opcao B", registrada no topo dele) - em vez de criar
@@ -20,7 +25,9 @@ mensagem customizada for criada, so troca a fonte da velocidade aqui.
 from nav_msgs.msg import OccupancyGrid
 import rclpy
 from rclpy.node import Node
-from saye_tracking.costmap_dinamico import grade_de_pessoas
+from saye_tracking.costmap_dinamico import grade_de_pessoas, pontos_de_pessoas
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py import point_cloud2
 from vision_msgs.msg import Detection3DArray
 
 
@@ -47,6 +54,8 @@ class CostmapDinamicoNode(Node):
         self.declare_parameter('raio_pessoa', 0.4)
         self.declare_parameter('horizonte_predicao_s', 0.0)  # 0 = desliga a previsao
         self.declare_parameter('valor_previsto', 50)
+        self.declare_parameter('publicar_nuvem_pessoas', False)  # 5.2 - desligado por padrao
+        self.declare_parameter('n_pontos_anel', 8)
 
         self._historico = {}  # id (str) -> (x, y, tempo_s) da ultima leitura
 
@@ -54,6 +63,7 @@ class CostmapDinamicoNode(Node):
         self._sub = self.create_subscription(
             Detection3DArray, topico, self._callback_tracks, 10)
         self._pub = self.create_publisher(OccupancyGrid, '~/costmap', 10)
+        self._pub_nuvem = self.create_publisher(PointCloud2, '~/pessoas_pontos', 10)
 
     def _velocidade_por_diferenca_finita(self, id_, x, y, tempo_s):
         anterior = self._historico.get(id_)
@@ -97,6 +107,16 @@ class CostmapDinamicoNode(Node):
         saida.info.origin.position.y = float(self.get_parameter('origem_y').value)
         saida.data = grade.astype('int8').flatten().tolist()
         self._pub.publish(saida)
+
+        if self.get_parameter('publicar_nuvem_pessoas').value:
+            pontos = pontos_de_pessoas(
+                tracks,
+                raio_pessoa=self.get_parameter('raio_pessoa').value,
+                n_pontos_anel=int(self.get_parameter('n_pontos_anel').value),
+                horizonte_predicao_s=self.get_parameter('horizonte_predicao_s').value,
+            )
+            nuvem = point_cloud2.create_cloud_xyz32(msg.header, pontos)
+            self._pub_nuvem.publish(nuvem)
 
     def limpar(self):
         """So pra teste - esvazia o historico de velocidade sem recriar o no."""

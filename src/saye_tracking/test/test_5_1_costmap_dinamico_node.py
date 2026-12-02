@@ -16,6 +16,8 @@ from rclpy.parameter import Parameter
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from saye_tracking.costmap_dinamico import OCUPADO
 from saye_tracking.costmap_dinamico_node import CostmapDinamicoNode
+from sensor_msgs.msg import PointCloud2
+from sensor_msgs_py import point_cloud2
 from vision_msgs.msg import Detection3D, Detection3DArray, ObjectHypothesisWithPose
 
 TOPICO_ENTRADA = '/test/tracks_5_1'
@@ -52,7 +54,7 @@ class _Pub(Node):
         self.pub = self.create_publisher(Detection3DArray, TOPICO_ENTRADA, qc)
 
 
-def _ambiente(horizonte_predicao_s=0.0):
+def _ambiente(horizonte_predicao_s=0.0, publicar_nuvem_pessoas=False):
     rclpy.init()
     node = CostmapDinamicoNode(parameter_overrides=[
         Parameter('topico_tracks', value=TOPICO_ENTRADA),
@@ -63,12 +65,16 @@ def _ambiente(horizonte_predicao_s=0.0):
         Parameter('origem_y', value=-5.0),
         Parameter('raio_pessoa', value=0.5),
         Parameter('horizonte_predicao_s', value=horizonte_predicao_s),
+        Parameter('publicar_nuvem_pessoas', value=publicar_nuvem_pessoas),
     ])
     pub = _Pub()
     capturado = {}
     node.create_subscription(
         OccupancyGrid, '/costmap_dinamico_node/costmap',
         lambda m: capturado.__setitem__('grade', m), 10)
+    node.create_subscription(
+        PointCloud2, '/costmap_dinamico_node/pessoas_pontos',
+        lambda m: capturado.__setitem__('nuvem', m), 10)
 
     exe = SingleThreadedExecutor()
     exe.add_node(node)
@@ -137,5 +143,34 @@ def test_segunda_leitura_calcula_velocidade_e_marca_previsao():
         grade = capturado.get('grade')
         assert _valor_na_posicao(grade, 2.0, 1.0) == OCUPADO  # posicao atual
         assert _valor_na_posicao(grade, 3.0, 1.0) == 50  # prevista (2 + 1*1)
+    finally:
+        _derruba(node, pub, exe)
+
+
+def test_nuvem_desligada_por_padrao():
+    pub, capturado, spin, node, exe = _ambiente()  # publicar_nuvem_pessoas=False (padrao)
+    try:
+        pub.pub.publish(_tracks({'1': (1.0, 1.0)}, _stamp(0.0)))
+        spin(0.5)
+
+        assert capturado.get('grade') is not None  # a grade saiu normalmente
+        assert capturado.get('nuvem') is None  # mas a nuvem nao foi publicada
+    finally:
+        _derruba(node, pub, exe)
+
+
+def test_nuvem_de_pontos_inclui_a_posicao_real_quando_ligada():
+    pub, capturado, spin, node, exe = _ambiente(publicar_nuvem_pessoas=True)
+    try:
+        pub.pub.publish(_tracks({'1': (1.0, 1.0)}, _stamp(0.0)))
+        spin(0.5)
+
+        nuvem = capturado.get('nuvem')
+        assert nuvem is not None
+        assert nuvem.header.frame_id == 'odom'
+        pontos = list(point_cloud2.read_points(nuvem, field_names=('x', 'y', 'z')))
+        posicoes = {(round(float(p[0]), 3), round(float(p[1]), 3)) for p in pontos}
+        assert (1.0, 1.0) in posicoes  # o centro (posicao real) esta entre os pontos
+        assert len(pontos) > 1  # tambem saiu o anel, nao so o centro
     finally:
         _derruba(node, pub, exe)

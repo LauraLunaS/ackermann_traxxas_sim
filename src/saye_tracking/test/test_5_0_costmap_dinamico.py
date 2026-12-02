@@ -1,7 +1,7 @@
 """Fase 5 (experimento isolado) - grade de ocupacao a partir dos tracks, sem ROS."""
 from saye_tracking.costmap_dinamico import (
     DESCONHECIDO, grade_de_pessoas, grade_vazia, LIVRE, marcar_disco, mundo_para_celula,
-    OCUPADO)
+    OCUPADO, pontos_de_pessoas)
 
 
 class _TrackFalso:
@@ -114,3 +114,44 @@ def test_grade_de_pessoas_previsao_nao_rebaixa_posicao_atual_de_outra_pessoa():
 
 def test_desconhecido_exportado_para_uso_externo():
     assert DESCONHECIDO == -1
+
+
+# --- pontos_de_pessoas (Fase 5.2 - fonte sintetica pro ObstacleLayer) ---
+def test_pontos_de_pessoas_inclui_o_centro_e_o_anel():
+    tracks = [_TrackFalso(posicao=(2.0, 3.0))]
+
+    pontos = pontos_de_pessoas(tracks, raio_pessoa=1.0, n_pontos_anel=4)
+
+    assert (2.0, 3.0, 0.0) in pontos  # centro
+    assert len(pontos) == 1 + 4  # centro + anel
+    # anel de 4 pontos num raio de 1.0 cai nos 4 "polos" cardinais
+    xs_ys = {(round(x, 6), round(y, 6)) for x, y, _ in pontos[1:]}
+    assert (3.0, 3.0) in xs_ys  # +x
+    assert (2.0, 4.0) in xs_ys  # +y
+
+
+def test_pontos_de_pessoas_sem_horizonte_nao_duplica_pontos():
+    tracks = [_TrackFalso(posicao=(0.0, 0.0), velocidade=(5.0, 0.0))]
+
+    pontos = pontos_de_pessoas(
+        tracks, raio_pessoa=0.4, n_pontos_anel=8, horizonte_predicao_s=0.0)
+
+    assert len(pontos) == 1 + 8  # so a posicao atual, nenhum ponto previsto
+
+
+def test_pontos_de_pessoas_com_horizonte_duplica_pra_posicao_prevista():
+    tracks = [_TrackFalso(posicao=(0.0, 0.0), velocidade=(2.0, 0.0))]
+
+    pontos = pontos_de_pessoas(
+        tracks, raio_pessoa=0.4, n_pontos_anel=8, horizonte_predicao_s=1.0)
+
+    assert len(pontos) == 2 * (1 + 8)  # atual + prevista
+    assert (2.0, 0.0, 0.0) in pontos  # centro previsto (0 + 2*1)
+
+
+def test_pontos_de_pessoas_junta_varios_tracks():
+    tracks = [_TrackFalso(posicao=(0.0, 0.0)), _TrackFalso(posicao=(5.0, 5.0))]
+
+    pontos = pontos_de_pessoas(tracks, raio_pessoa=0.3, n_pontos_anel=6)
+
+    assert len(pontos) == 2 * (1 + 6)

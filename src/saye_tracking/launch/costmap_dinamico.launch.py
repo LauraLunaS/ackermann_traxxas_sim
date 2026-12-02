@@ -1,4 +1,4 @@
-"""Sobe o no do costmap dinamico (Fase 5, experimento isolado)."""
+"""Sobe o no do costmap dinamico (Fase 5)."""
 
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
@@ -13,6 +13,9 @@ def generate_launch_description():
     arg_horizonte = DeclareLaunchArgument(
         'horizonte_predicao_s', default_value='0.0',
         description='Segundos no futuro pra tambem marcar a posicao prevista (0 desliga).')
+    arg_nuvem = DeclareLaunchArgument(
+        'publicar_nuvem_pessoas', default_value='false',
+        description='Fase 5.2 - publica a nuvem sintetica pro ObstacleLayer do Nav2.')
 
     costmap_dinamico = Node(
         package='saye_tracking',
@@ -22,7 +25,8 @@ def generate_launch_description():
         parameters=[{
             'use_sim_time': LaunchConfiguration('use_sim_time'),
             'horizonte_predicao_s': LaunchConfiguration('horizonte_predicao_s'),
+            'publicar_nuvem_pessoas': LaunchConfiguration('publicar_nuvem_pessoas'),
         }],
     )
 
-    return LaunchDescription([arg_sim_time, arg_horizonte, costmap_dinamico])
+    return LaunchDescription([arg_sim_time, arg_horizonte, arg_nuvem, costmap_dinamico])

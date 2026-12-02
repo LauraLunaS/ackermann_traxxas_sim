@@ -85,3 +85,38 @@ def grade_de_pessoas(
                 grade, origem_x, origem_y, resolucao,
                 x_prevista, y_prevista, raio_pessoa, valor_previsto)
     return grade
+
+
+def _anel(x, y, raio_m, n_pontos):
+    """`n_pontos` (x, y, 0.0) igualmente espacados num circulo de raio `raio_m`."""
+    angulos = np.linspace(0.0, 2 * np.pi, n_pontos, endpoint=False)
+    return [
+        (float(x + raio_m * np.cos(a)), float(y + raio_m * np.sin(a)), 0.0)
+        for a in angulos
+    ]
+
+
+def pontos_de_pessoas(tracks, raio_pessoa=0.4, n_pontos_anel=8, horizonte_predicao_s=0.0):
+    """
+    Pontos (x, y, 0.0) em volta de cada pessoa.
+
+    Pra alimentar uma fonte sintetica de obstaculo do
+    `nav2_costmap_2d::ObstacleLayer` (Fase 5.2). Por pessoa: o centro
+    (posicao atual) + um anel de `n_pontos_anel`
+    pontos no raio `raio_pessoa` (o anel da mais "corpo" pro obstaculo
+    sintetico - um unico ponto no centro deixaria o `ObstacleLayer`
+    marcar so 1 celula). Com `horizonte_predicao_s > 0`, repete o mesmo
+    (centro + anel) na posicao PREVISTA (posicao + velocidade * horizonte).
+    """
+    pontos = []
+    for t in tracks:
+        x, y = t.posicao
+        pontos.append((float(x), float(y), 0.0))
+        pontos.extend(_anel(x, y, raio_pessoa, n_pontos_anel))
+        if horizonte_predicao_s:
+            vx, vy = t.velocidade
+            x_prevista = x + vx * horizonte_predicao_s
+            y_prevista = y + vy * horizonte_predicao_s
+            pontos.append((float(x_prevista), float(y_prevista), 0.0))
+            pontos.extend(_anel(x_prevista, y_prevista, raio_pessoa, n_pontos_anel))
+    return pontos
