@@ -19,7 +19,8 @@ adicionada depois como melhoria aditiva se as deteccoes ficarem ruidosas.
 | 2 | `projecao3d_node` — le a nuvem organizada nos pixels da mascara, TF camera→odom (Caminho B) | feito |
 | 3 | `tracker_node` — OC-SORT 3D (KF `[x,y,vx,vy]` em odom) | feito |
 | 4 | Bancada de avaliacao — deteccao real + ground truth + metricas motmetrics + suite de cenarios | feito |
-| 5 | Costmap dinamico (experimento isolado: `OccupancyGrid` / `MarkerArray`) | a fazer |
+| 5 | Costmap dinamico - 5.1 experimento isolado (`OccupancyGrid`) | feito |
+| 5 | Costmap dinamico - 5.2 integracao de verdade no Nav2 | a fazer |
 | 6 | Preditor de trajetoria melhor; associacao 2 estagios ByteTrack | a fazer |
 
 ### Fase 2 — submodulos
@@ -1438,3 +1439,84 @@ no mundo, `deteccoes_3d` sai vazio (o pipeline roda, so nao ha o que projetar).
 | `min_pixels_mascara` | `20` | rejeita deteccao com mascara pequena demais |
 | `min_pixels_validos` | `10` | rejeita deteccao sem retorno de profundidade suficiente |
 | `tf_timeout` | `0.2` (s) | espera pelo TF antes de desistir do instante |
+
+## Fase 5 — costmap dinamico
+
+### 5.1 — experimento isolado (feito)
+
+Primeira etapa, so pra validar a ideia antes de tocar no Nav2 de
+verdade (ver 5.2 abaixo): `costmap_dinamico.py` (sem ROS, testavel) marca,
+numa grade de ocupacao, um disco de raio `raio_pessoa` na posicao ATUAL de
+cada track confirmado e, se `horizonte_predicao_s > 0`, tambem um disco
+menor (`valor_previsto`, por padrao 50 - "risco", nao bloqueio total) na
+posicao PREVISTA (posicao + velocidade * horizonte). Uma celula nunca e
+REBAIXADA por um valor menor (ex.: a previsao de uma pessoa nao apaga a
+posicao real de outra que caiu na mesma celula - usa o maximo entre o que
+ja estava la e o novo valor).
+
+**Velocidade sem mensagem customizada:** o `tracker_node` so publica
+posicao (`Detection3DArray`, decisao "Opcao B" registrada nele mesmo) -
+criar uma mensagem nova exigiria um pacote `ament_cmake` irmao, so pra
+isso. Em vez disso, `costmap_dinamico_node.py` calcula a velocidade por
+DIFERENCA FINITA entre a leitura atual e a anterior do MESMO id (guarda
+so a ultima posicao/tempo por id) - decoupled do `tracker_node`, sem
+precisar de pacote novo. Na 1a leitura de um id (sem leitura anterior pra
+comparar) a velocidade sai zero - a previsao so comeca a fazer sentido a
+partir da 2a leitura daquele id.
+
+`costmap_dinamico_node.py` assina `/tracker_node/tracks` e publica
+`nav_msgs/OccupancyGrid` em `~/costmap` (frame igual ao dos tracks,
+`odom` por padrao). Parametros: `largura_m`/`altura_m`/`resolucao`
+(padrao 30x30m a 0.05m/celula, do mesmo tamanho do global costmap do
+Nav2 neste projeto, pra comparar lado a lado no RViz), `origem_x`/
+`origem_y`, `raio_pessoa` (0.4m), `horizonte_predicao_s` (0 desliga a
+previsao), `valor_previsto` (50).
+
+```bash
+ros2 launch saye_tracking costmap_dinamico.launch.py
+# ou com previsao de 0.5s no futuro:
+ros2 launch saye_tracking costmap_dinamico.launch.py horizonte_predicao_s:=0.5
+```
+
+**Validado ao vivo** (sim + deteccao + projecao3d + tracker + 1 pessoa
+andando + este no, publishers verificados via `ros2 topic info -v`):
+grade saiu 600x600 (30x30m a 0.05m), frame `odom`, com celulas
+`OCUPADO` nas posicoes reais dos tracks confirmados (a cena tinha varios
+outros atores "fantasma" parados de testes anteriores do `simple_world.sdf`
+tambem detectados e marcados - comportamento correto do no, so reflexo
+do mundo nao estar "limpo" como fica quando `rodar_suite_pessoas.py`
+estaciona todo mundo antes de medir). Com pessoa andando devagar
+(`mover_pessoa.launch.py`), a previsao a 0.5s caiu dentro do MESMO disco
+da posicao atual (deslocamento pequeno `<` raio) - nenhuma celula de
+"risco" separada apareceu, como esperado pra alguem lento; nao foi
+testado ainda com alguem rapido o bastante pra a previsao sair fora do
+disco atual.
+
+Testes: `test_5_0_costmap_dinamico.py` (modulo puro - grade, disco,
+previsao, nao-rebaixamento) + `test_5_1_costmap_dinamico_node.py`
+(integracao ROS, mesmo padrao do `test_3_7_integracao.py` - publica
+`Detection3DArray` sintetico, confere o `OccupancyGrid` que sai,
+incluindo o calculo de velocidade por diferenca finita entre 2 leituras).
+
+### 5.2 — integracao de verdade no Nav2 (a fazer)
+
+Ainda nao alimenta a navegacao - o `OccupancyGrid` de 5.1 e so pra
+visualizar. Pra virar obstaculo de verdade pro Nav2, o caminho mais
+pratico (confirmado olhando `nav2_params_fisico_sim.yaml`, que ja usa
+`nav2_costmap_2d::ObstacleLayer` tanto no costmap local quanto no
+global, hoje com 1 so fonte - `scan`, `LaserScan` de `/scan`) e **NAO**
+escrever um plugin `costmap_2d::Layer` em C++ do zero (pacote novo,
+`ament_cmake`, mais pesado) - e sim publicar os tracks como uma 2a
+`observation_source` sintetica (`PointCloud2`, um aneizinho de pontos em
+volta da posicao atual + prevista de cada pessoa) e adicionar essa fonte
+a `observation_sources` do `obstacle_layer`, nos dois costmaps (local e
+global), reaproveitando a infraestrutura que ja existe e ja funciona.
+
+**Risco a validar antes de confiar nisso:** o `ObstacleLayer` limpa
+celulas antigas tracando um raio do SENSOR ate cada ponto da leitura
+atual - pra uma fonte sintetica (sem sensor fisico de verdade), isso so
+funciona certo se o `sensor_frame` dessa fonte for a POSICAO DO ROBO
+(pra o raio de limpeza ir do robo ate o ponto, igual uma leitura real) -
+sem isso, marcas antigas de onde a pessoa JA esteve podem nao ser
+apagadas quando ela anda (fantasma que fica "colado" no mapa). Verificar
+isso ao vivo antes de considerar fechado.

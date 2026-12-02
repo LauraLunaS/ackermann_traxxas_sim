@@ -36,6 +36,7 @@ setup(
             'rodar_suite_pessoas = saye_tracking.rodar_suite_pessoas:main',
             'mover_pessoa_node = saye_tracking.mover_pessoa_node:main',
             'mover_pessoas_node = saye_tracking.mover_pessoas_node:main',
+            'costmap_dinamico_node = saye_tracking.costmap_dinamico_node:main',
         ],
     },
 )
