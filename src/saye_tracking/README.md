@@ -20,7 +20,7 @@ adicionada depois como melhoria aditiva se as deteccoes ficarem ruidosas.
 | 3 | `tracker_node` — OC-SORT 3D (KF `[x,y,vx,vy]` em odom) | feito |
 | 4 | Bancada de avaliacao — deteccao real + ground truth + metricas motmetrics + suite de cenarios | feito |
 | 5 | Costmap dinamico - 5.1 experimento isolado (`OccupancyGrid`) | feito |
-| 5 | Costmap dinamico - 5.2 integracao de verdade no Nav2 | codigo feito e fiacao validada; bug de lancamento (sim pausado) corrigido; falta reconfirmar cenario completo com pessoa andando |
+| 5 | Costmap dinamico - 5.2 integracao de verdade no Nav2 | feito - validado fim-a-fim (marcacao e limpeza confirmadas com dados reais) |
 | 6 | Preditor de trajetoria melhor; associacao 2 estagios ByteTrack | a fazer |
 
 ### Fase 2 — submodulos
@@ -1498,7 +1498,7 @@ previsao, nao-rebaixamento) + `test_5_1_costmap_dinamico_node.py`
 `Detection3DArray` sintetico, confere o `OccupancyGrid` que sai,
 incluindo o calculo de velocidade por diferenca finita entre 2 leituras).
 
-### 5.2 — integracao de verdade no Nav2 (codigo feito, fiacao validada, bug de lancamento corrigido)
+### 5.2 — integracao de verdade no Nav2 (feito, validado fim-a-fim)
 
 Caminho escolhido (confirmado lendo o `.hpp` instalado do
 `nav2_costmap_2d::ObservationBuffer` neste ROS2 Jazzy, nao so supondo):
@@ -1554,10 +1554,36 @@ intervencao manual): `/odom` ~44Hz, `/scan` ~10Hz,
 `/local_costmap/costmap` ~1.67Hz e `/global_costmap/costmap` ~0.5Hz,
 todos publicando sozinhos.
 
-**Decisao:** a fiacao da Fase 5.2 (fonte sintetica `pessoas` nos dois
-costmaps) estava correta desde o inicio - o que bloqueava a validacao
-fim-a-fim era esse problema de lancamento, nao o Nav2 nem a fonte
-sintetica. Com a correcao do `-r`, o bloqueio esta removido; falta ainda
-rodar o cenario completo (pessoa andando + tracker + nuvem sintetica)
-pra confirmar visualmente que a marca da pessoa se move/limpa no
-costmap de verdade - isso nao foi refeito nesta sessao.
+**Validado fim-a-fim (de verdade, com a correcao do `-r`):** rodei o
+cenario completo - Gazebo + bridge, `deteccao_node` + `projecao3d_node`
++ `tracker_node`, os 8 `pessoa_andando_N` do `atores.yaml` caminhando
+(`mover_pessoas_animadas.launch.py`), `costmap_dinamico_node` com
+`publicar_nuvem_pessoas:=true`, e `nav_fisico_sim.launch.py` - tudo
+junto, por ~100s, sem nenhum erro no bringup (`Managed nodes are
+active`) e com `/global_costmap/costmap`, `/local_costmap/costmap` e
+`/costmap_dinamico_node/pessoas_pontos` publicando o tempo todo.
+
+Confirmei as duas pontas do comportamento (scripts de validacao
+descartaveis, nao fazem parte do pacote):
+- **Marcacao:** amostrando a posicao de um track real a cada ~3s e
+  consultando o valor do `/global_costmap/costmap` exatamente nessa
+  posicao, o valor ficou consistentemente alto (50-100, equivalente a
+  obstaculo) acompanhando a pessoa enquanto ela andava - a marca segue
+  a pessoa em tempo real.
+- **Limpeza:** peguei 5 posicoes que uma pessoa tinha ocupado ha mais
+  de 1 minuto (jah tinham lido como obstaculo na amostragem acima) e
+  consultei de novo bem mais tarde. No `/global_costmap/obstacle_layer`
+  (a camada de obstaculo pura, sem o espalhamento da `inflation_layer`)
+  todas as 5 vieram como LIVRE ou DESCONHECIDO (nunca obstaculo) -
+  nenhuma marca "fantasma" ficou presa na posicao antiga. O valor
+  elevado que ainda aparecia nesses mesmos pontos no costmap final
+  (combinado + inflado) se explica por OUTRA pessoa estar andando perto
+  dali naquele momento (confirmado comparando com a posicao atual de
+  todos os tracks) - nao e resquicio da pessoa original.
+
+**Decisao: Fase 5.2 fechada.** A fiacao (fonte sintetica `pessoas` nos
+dois costmaps, com `sensor_frame` fixo no robo) estava correta desde o
+inicio - o que bloqueava a validacao fim-a-fim era so o problema de
+lancamento do `-r`, nao o Nav2 nem a fonte sintetica. Com isso
+corrigido e o comportamento de marcar/limpar confirmado ao vivo com
+dados reais, nao ha mais nada pendente nesta sub-fase.
