@@ -20,7 +20,7 @@ adicionada depois como melhoria aditiva se as deteccoes ficarem ruidosas.
 | 3 | `tracker_node` — OC-SORT 3D (KF `[x,y,vx,vy]` em odom) | feito |
 | 4 | Bancada de avaliacao — deteccao real + ground truth + metricas motmetrics + suite de cenarios | feito |
 | 5 | Costmap dinamico - 5.1 experimento isolado (`OccupancyGrid`) | feito |
-| 5 | Costmap dinamico - 5.2 integracao de verdade no Nav2 | codigo feito, validacao travada em bug separado do Nav2 |
+| 5 | Costmap dinamico - 5.2 integracao de verdade no Nav2 | codigo feito e fiacao validada; bug de lancamento (sim pausado) corrigido; falta reconfirmar cenario completo com pessoa andando |
 | 6 | Preditor de trajetoria melhor; associacao 2 estagios ByteTrack | a fazer |
 
 ### Fase 2 — submodulos
@@ -1498,7 +1498,7 @@ previsao, nao-rebaixamento) + `test_5_1_costmap_dinamico_node.py`
 `Detection3DArray` sintetico, confere o `OccupancyGrid` que sai,
 incluindo o calculo de velocidade por diferenca finita entre 2 leituras).
 
-### 5.2 — integracao de verdade no Nav2 (codigo feito, validacao travada em bug separado)
+### 5.2 — integracao de verdade no Nav2 (codigo feito, fiacao validada, bug de lancamento corrigido)
 
 Caminho escolhido (confirmado lendo o `.hpp` instalado do
 `nav2_costmap_2d::ObservationBuffer` neste ROS2 Jazzy, nao so supondo):
@@ -1531,22 +1531,33 @@ unico confirmado - o log do Nav2 mostrou `Subscribed to Topics: scan
 pessoas` nos dois costmaps, **sem nenhum erro** de QoS, tipo de
 mensagem ou transform. A fiacao esta correta.
 
-**Achado - bug SEPARADO e PRE-EXISTENTE, nao causado por esta mudanca:**
-tentando confirmar se a marca de uma pessoa realmente se move/limpa no
-costmap de verdade do Nav2 (`/local_costmap/costmap`), descobri que esse
-topico **nunca publica nada**, nem uma vez (`ros2 topic hz`, `echo` e
-uma assinatura Python com o QoS certo - `TRANSIENT_LOCAL`/`RELIABLE` -
-todos ficaram esperando sem receber nada). Isolado pra confirmar que nao
-sou eu: removi a fonte `pessoas` (so `scan`, a config original) e
-reproduzi o MESMO silencio - ou seja, **o costmap do Nav2 nunca
-publicou nesta configuracao, mesmo antes desta mudanca**. `/scan` e a
-transform `odom->traxxas` que o costmap precisa estao funcionando
-(confirmados direto, `ros2 topic hz /scan` e `tf2_echo odom traxxas`) -
-o bug esta em outro lugar (algo na propria inicializacao/ciclo de
-publicacao do `Costmap2DROS` nesta config, nao investigado a fundo -
-fora do escopo desta fase).
+**Achado anterior (ERRADO) e causa raiz real:** nesta mesma investigacao
+eu tinha concluido que o costmap do Nav2 "nunca publica nada" por um bug
+desconhecido do `Costmap2DROS`. Isso estava errado. Causa raiz real,
+confirmada com o Nav2 rodando ao vivo de novo: **o Gazebo sobe PAUSADO**
+quando lancado sem a flag `-r` (comportamento padrao do `gz sim` em modo
+GUI - fica esperando alguem clicar em "play"). Com a simulacao parada no
+tempo zero, nada que depende do relogio simulado avanca: `/odom` nao
+publica, `/scan` nao publica, o frame `odom` nunca aparece na arvore de
+TF (`tf2_echo odom traxxas` dava "frame does not exist") - e sem essas
+transforms o `Costmap2DROS` nunca consegue publicar, nem pra local nem
+pra global. Confirmado direto no transporte do Gazebo: `gz topic -e -t
+/stats -n 1` mostrava `paused: true` e `sim_time` zerado. Dando
+`pause: false` via `gz service -s /world/beach_world/control` o sim
+passou a rodar (`real_time_factor` ~1.0) e tudo publicou normalmente.
 
-**Decisao:** a fiacao da Fase 5.2 esta pronta e carrega sem erro, mas
-**nao foi possivel validar o comportamento de limpeza fim-a-fim** por
-causa desse bug separado - fica registrado como bloqueador pra fechar
-5.2 de verdade, nao como um problema da fonte sintetica em si.
+**Correcao aplicada:** `traxxas_spawn.launch.py` (e, por consistencia,
+`saye_spawn.launch.py`) agora passam `-r` no `gz_args`, entao o Gazebo ja
+sobe rodando - nao depende mais de ninguem clicar em play na GUI.
+Validado reiniciando TUDO do zero com a correcao (sem nenhuma
+intervencao manual): `/odom` ~44Hz, `/scan` ~10Hz,
+`/local_costmap/costmap` ~1.67Hz e `/global_costmap/costmap` ~0.5Hz,
+todos publicando sozinhos.
+
+**Decisao:** a fiacao da Fase 5.2 (fonte sintetica `pessoas` nos dois
+costmaps) estava correta desde o inicio - o que bloqueava a validacao
+fim-a-fim era esse problema de lancamento, nao o Nav2 nem a fonte
+sintetica. Com a correcao do `-r`, o bloqueio esta removido; falta ainda
+rodar o cenario completo (pessoa andando + tracker + nuvem sintetica)
+pra confirmar visualmente que a marca da pessoa se move/limpa no
+costmap de verdade - isso nao foi refeito nesta sessao.

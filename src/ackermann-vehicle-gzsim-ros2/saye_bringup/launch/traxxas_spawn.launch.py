@@ -28,14 +28,19 @@ def generate_launch_description():
     	robot_desc_urdf = infp.read()
 
     # Setup to launch the simulator and Gazebo world
+    # '-r': sem essa flag o gz sim sobe PAUSADO (precisa clicar em "play" na
+    # GUI) - sem ninguem dar play, nada que depende do tempo de simulacao
+    # avanca (odom, scan, tf), e por consequencia os costmaps do Nav2 nunca
+    # publicam. Isso foi confundido com um bug do Nav2 na Fase 5.2 (ver
+    # README do saye_tracking) antes de isolarmos a causa real.
     gz_sim = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')),
-        launch_arguments={'gz_args': PathJoinSubstitution([
+        launch_arguments={'gz_args': [PathJoinSubstitution([
             pkg_project_description,
             'worlds',
             'simple_world.sdf'
-        ])}.items(),
+        ]), ' -r']}.items(),
     )
 
     # Takes the description and joint angles as inputs and publishes the 3D poses of the robot links
